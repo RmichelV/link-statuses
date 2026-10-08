@@ -33,12 +33,28 @@ export interface PhraseResult {
   count: number;
 }
 
+export interface ImageDetail {
+  index: number; // 1-based index on the page
+  src: string;
+  srcBasename: string;
+  missing: string[]; // e.g. ['alt','title']
+}
+
+export interface PageImages {
+  pageType: 'home' | 'subpage';
+  pageName: string;
+  pageUrl: string;
+  totalMissing: number;
+  details: ImageDetail[];
+}
+
 export interface ScanResult {
   url: string;
   pageTitle: string;
   sections: SectionResult[];
   subPages: SubPageResult[];
   phraseMatches?: PhraseResult[];
+  imagesSummary?: PageImages[];
   scannedAt: string;
   durationMs: number;
   totalLinks: number;
@@ -270,6 +286,59 @@ function extractVisibleTextFromAllSections(html: string): string {
   }
 
   return allText;
+}
+
+/**
+ * Extract images from the page (prefer .ddc-wrapper, fallback to body).
+ * Returns list of ImageDetail for every <img>, recording which attributes are missing.
+ */
+function extractImagesFromHtml(html: string, baseUrl: string): ImageDetail[] {
+  const $ = cheerio.load(html);
+  const container = $('.ddc-wrapper');
+  if (container.length === 0) return [];
+  const imgs = container.find('img');
+  const details: ImageDetail[] = [];
+  imgs.each((i, el) => {
+    const $el = $(el);
+
+    // Skip hidden images: element or any ancestor with hidden/aria-hidden or inline styles hiding it
+    const isHidden = (() => {
+      const elHidden = ($el.attr('hidden') !== undefined) || ($el.attr('aria-hidden') === 'true');
+      if (elHidden) return true;
+      const style = ($el.attr('style') || '').toLowerCase();
+      if (style.includes('display:none') || style.includes('visibility:hidden') || style.includes('opacity:0')) return true;
+      // Check ancestors
+      let hiddenAncestor = false;
+      $el.parents().each((_, p) => {
+        const $p = $(p);
+        if ($p.attr('hidden') !== undefined) { hiddenAncestor = true; return false; }
+        if (($p.attr('aria-hidden') || '') === 'true') { hiddenAncestor = true; return false; }
+        const pst = ($p.attr('style') || '').toLowerCase();
+        if (pst.includes('display:none') || pst.includes('visibility:hidden') || pst.includes('opacity:0')) { hiddenAncestor = true; return false; }
+        return true;
+      });
+      return hiddenAncestor;
+    })();
+    if (isHidden) return;
+
+    const srcRaw = ($el.attr('src') || $el.attr('data-src') || $el.attr('data-lazy') || '').trim();
+    if (!srcRaw) return;
+    // Skip data URIs and tiny placeholders
+    if (srcRaw.startsWith('data:')) return;
+
+    const src = srcRaw ? resolveHref(baseUrl, srcRaw) : '';
+    const alt = ($el.attr('alt') || '').trim();
+    const title = ($el.attr('title') || '').trim();
+    const missing: string[] = [];
+    if (!alt) missing.push('alt');
+    if (!title) missing.push('title');
+    details.push({ index: i + 1, src, srcBasename: basenameOf(src), missing });
+  });
+  return details;
+}
+
+function basenameOf(src: string): string {
+  try { return src.split('/').filter(Boolean).slice(-1)[0] || src; } catch { return src; }
 }
 
 // ─── Reason descriptions ─────────────────────────────────
@@ -585,6 +654,8 @@ export async function scanPage(
 
   // Phrase search results
   const phraseMatches: PhraseResult[] = [];
+  // Image scan results (per-page)
+  const imagesSummary: PageImages[] = [];
 
   console.log(`\n🔍 [SCAN] Starting: ${url}`);
   console.log(`   Concurrency: ${concurrency} | Delay: ${delayMin}-${delayMax}ms`);
@@ -616,6 +687,7 @@ export async function scanPage(
       count: homeCount,
     });
   }
+  
 
   console.log(`\n📡 Checking home URLs...`);
   await resolveStatuses(sections, statusCache, client, url, limit, delayMin, delayMax);
@@ -669,6 +741,16 @@ export async function scanPage(
         });
       }
 
+      // Image scan for subpage
+      try {
+        const subImages = extractImagesFromHtml(subHtml, navLink.href);
+        const missingSub = subImages.filter(i => i.missing.length > 0);
+        imagesSummary.push({ pageType: 'subpage', pageName: navLink.text, pageUrl: navLink.href, totalMissing: missingSub.length, details: missingSub });
+        console.log(`      🖼️ Images missing attrs on subpage: ${missingSub.length}`);
+      } catch (e: any) {
+        console.log('      ⚠️ Image extraction failed for subpage:', e?.message ?? e);
+      }
+
       console.log(`      📡 Checking URLs...`);
       await resolveStatusesFlat(cleanedLinks, statusCache, client, navLink.href, limit, delayMin, delayMax);
 
@@ -710,6 +792,10 @@ export async function scanPage(
 
   if (phrase && phraseMatches.length > 0) {
     result.phraseMatches = phraseMatches;
+  }
+
+  if (imagesSummary.length > 0) {
+    result.imagesSummary = imagesSummary;
   }
 
   return result;

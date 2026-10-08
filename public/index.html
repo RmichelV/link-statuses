@@ -397,6 +397,11 @@
       style="width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px 14px; color: #f1f5f9; font-size: 0.95rem; outline: none; transition: border-color .2s; box-sizing: border-box; margin-bottom: 14px"
     />
 
+    <label style="margin-top: 12px; display: flex; align-items: center; gap:10px">
+      <input type="checkbox" id="chk-images" />
+      <span style="color:#94a3b8; font-size:0.9rem">Scan images (report missing <strong>alt</strong> / <strong>title</strong>)</span>
+    </label>
+
     <div id="status-bar"></div>
 
     <div id="results">
@@ -470,6 +475,23 @@
         </table>
       </div>
     </div>
+
+    <div id="image-results" style="display: none; margin-top: 20px">
+      <hr class="divider" />
+      <div class="section-title">🖼️ Image Accessibility - Missing alt/title</div>
+      <div id="image-table-wrap" style="overflow-x: auto; margin-top: 10px">
+        <table id="image-table" style="width: 100%; border-collapse: collapse">
+          <thead>
+            <tr style="background: #0f172a; border-bottom: 2px solid #334155">
+              <th style="text-align: left; padding: 12px; font-weight: 600; color: #f1f5f9">Page</th>
+              <th style="text-align: left; padding: 12px; font-weight: 600; color: #f1f5f9">URL</th>
+              <th style="text-align: center; padding: 12px; font-weight: 600; color: #f1f5f9">Missing</th>
+            </tr>
+          </thead>
+          <tbody id="image-tbody" style="background: #1e293b"></tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -487,6 +509,9 @@
     const errorTbody     = document.getElementById('error-tbody');
     const phraseResults  = document.getElementById('phrase-results');
     const phraseTbody    = document.getElementById('phrase-tbody');
+    const chkImages      = document.getElementById('chk-images');
+    const imageResults   = document.getElementById('image-results');
+    const imageTbody     = document.getElementById('image-tbody');
 
     let currentScanId = null;
     let pollTimer     = null;
@@ -505,9 +530,11 @@
       resultsDiv.style.display  = 'none';
       errorList.style.display   = 'none';
       phraseResults.style.display = 'none';
+      imageResults.style.display  = 'none';
       statusBar.style.display   = 'none';
       errorTbody.innerHTML      = '';
       phraseTbody.innerHTML     = '';
+      if (imageTbody) imageTbody.innerHTML = '';
     }
 
     btnScan.addEventListener('click', async () => {
@@ -673,6 +700,25 @@
               `).join('');
               phraseResults.style.display = 'block';
             }
+          }
+
+          // Render image summary from scan result if user opted in
+          if (chkImages && chkImages.checked && d.imagesSummary && d.imagesSummary.length > 0) {
+            const pagesWith = d.imagesSummary.filter(p => p.totalMissing > 0);
+            if (pagesWith.length > 0) {
+              imageTbody.innerHTML = pagesWith.map(p => {
+                const header = `\n                  <tr style="border-bottom: 1px solid #334155; background: rgba(239, 68, 68, 0.08)">\n                    <td style="padding: 12px; color: #f1f5f9">${escHtml(p.pageName)}</td>\n                    <td style="padding: 12px"><a href="${escHtml(p.pageUrl)}" target="_blank" rel="noreferrer" style="color:#93c5fd;word-break:break-all">${escHtml(p.pageUrl)}</a></td>\n                    <td style="padding: 12px; text-align: center; font-weight: 600; color: #ef4444">${p.totalMissing}</td>\n                  </tr>\n                `;
+                const rows = (p.details || []).map(dtl => `\n                  <tr>\n                    <td style="padding:8px 12px; color:#94a3b8">imagen ${dtl.index} (${escHtml(dtl.srcBasename)})</td>\n                    <td style="padding:8px 12px; word-break:break-all"><a href="${escHtml(dtl.src)}" target="_blank" rel="noreferrer" style="color:#93c5fd">${escHtml(dtl.src)}</a></td>\n                    <td style="padding:8px 12px; text-align:center; color:#f97316">${(dtl.missing || []).map(m => 'sin ' + m).join(' ')}</td>\n                  </tr>\n                `).join('');
+                return header + rows;
+              }).join('');
+              imageResults.style.display = 'block';
+            } else {
+              imageResults.style.display = 'none';
+              imageTbody.innerHTML = '';
+            }
+          } else if (imageResults) {
+            imageResults.style.display = 'none';
+            if (imageTbody) imageTbody.innerHTML = '';
           }
 
           resultsDiv.style.display  = 'block';
