@@ -335,6 +335,53 @@ export async function buildExcel(scan: ScanResult): Promise<Buffer> {
     wsErrors.autoFilter = { from: 'A1', to: 'E1' };
   }
 
+  // ─────────────────────────────────────────────
+  // Sheet 5: Images missing alt+title
+  // ─────────────────────────────────────────────
+  if (scan.imagesSummary && scan.imagesSummary.length > 0) {
+    const wsImages = wb.addWorksheet('Images');
+    const imgCols = [
+      { header: 'Source Page', width: 36 },
+      { header: 'Page URL',    width: 70 },
+      { header: 'Img #',       width: 8 },
+      { header: 'Filename',    width: 36 },
+      { header: 'Src URL',     width: 70 },
+      { header: 'Missing',     width: 20 },
+    ];
+
+    imgCols.forEach((col, i) => {
+      const cell = wsImages.getCell(1, i + 1);
+      cell.value     = col.header;
+      cell.fill      = solidFill(COLOR_HEADER_BG);
+      cell.font      = headerFont(COLOR_HEADER_FG);
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      wsImages.getColumn(i + 1).width = col.width;
+    });
+    wsImages.getRow(1).height = 22;
+    wsImages.views = [{ state: 'frozen', ySplit: 1 }];
+
+    let r = 2;
+    for (const page of scan.imagesSummary) {
+      if (!page.details || page.details.length === 0) continue;
+      for (const img of page.details) {
+        wsImages.getCell(r, 1).value = page.pageName;
+        wsImages.getCell(r, 2).value = page.pageUrl;
+        wsImages.getCell(r, 3).value = img.index;
+        wsImages.getCell(r, 4).value = img.srcBasename;
+        wsImages.getCell(r, 5).value = img.src;
+        wsImages.getCell(r, 6).value = (img.missing || []).join(', ');
+        // Apply light row fill
+        const rowBg = r % 2 === 0 ? COLOR_ROW_ALT : 'FFFFFF';
+        for (let c = 1; c <= imgCols.length; c++) {
+          wsImages.getCell(r, c).fill = solidFill(rowBg);
+          wsImages.getCell(r, c).alignment = { vertical: 'top', wrapText: false };
+        }
+        r++;
+      }
+    }
+    if (r > 2) wsImages.autoFilter = { from: 'A1', to: 'F1' };
+  }
+
   const buffer = await wb.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }

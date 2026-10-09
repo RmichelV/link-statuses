@@ -744,7 +744,8 @@ export async function scanPage(
       // Image scan for subpage
       try {
         const subImages = extractImagesFromHtml(subHtml, navLink.href);
-        const missingSub = subImages.filter(i => i.missing.length > 0);
+        // Only keep images missing BOTH alt AND title
+        const missingSub = subImages.filter(i => i.missing.length === 2 && i.missing.includes('alt') && i.missing.includes('title'));
         imagesSummary.push({ pageType: 'subpage', pageName: navLink.text, pageUrl: navLink.href, totalMissing: missingSub.length, details: missingSub });
         console.log(`      🖼️ Images missing attrs on subpage: ${missingSub.length}`);
       } catch (e: any) {
