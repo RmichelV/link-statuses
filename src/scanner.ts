@@ -327,11 +327,13 @@ function extractImagesFromHtml(html: string, baseUrl: string): ImageDetail[] {
     if (srcRaw.startsWith('data:')) return;
 
     const src = srcRaw ? resolveHref(baseUrl, srcRaw) : '';
-    const alt = ($el.attr('alt') || '').trim();
-    const title = ($el.attr('title') || '').trim();
+    const altRaw = ($el.attr('alt') || '').trim();
+    const titleRaw = ($el.attr('title') || '').trim();
     const missing: string[] = [];
-    if (!alt) missing.push('alt');
-    if (!title) missing.push('title');
+    // Valid if contains at least one Unicode letter (prevents '#', '-', empty, etc.)
+    const hasLetter = (s: string) => (typeof s === 'string') && /\p{L}/u.test(s);
+    if (!hasLetter(altRaw)) missing.push('alt');
+    if (!hasLetter(titleRaw)) missing.push('title');
     details.push({ index: i + 1, src, srcBasename: basenameOf(src), missing });
   });
   return details;
