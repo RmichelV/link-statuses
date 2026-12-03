@@ -788,6 +788,11 @@ export async function scanPage(
       }
     });
 
+    if (!sitemapHref) {
+      sitemapHref = new URL('/sitemap.htm', url).href;
+      console.log(`   ℹ️ No Sitemap link found in footer; using fallback ${sitemapHref}`);
+    }
+
     if (sitemapHref) {
       console.log(`\n🗺️ [SITEMAP] Loading ${sitemapHref}`);
       try {
@@ -862,8 +867,6 @@ export async function scanPage(
       } catch (err: any) {
         console.log(`   ❌ Failed to load sitemap page: ${err.code ?? err.message}`);
       }
-    } else {
-      console.log('   ⚠️ No Sitemap link found in .ddc-footer');
     }
   }
 
