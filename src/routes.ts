@@ -11,7 +11,7 @@ const router = Router();
 const scans = new Map<string, { status: 'running' | 'done' | 'error'; result?: ScanResult; error?: string }>();
 
 router.post('/scan', (req: Request, res: Response): void => {
-  const { url, concurrency, delayMin, delayMax, phrase } = req.body;
+  const { url, concurrency, delayMin, delayMax, phrase, includeSitemap } = req.body;
 
   if (!url || typeof url !== 'string') {
     res.status(400).json({ error: 'Se requiere el campo "url" (string).' });
@@ -39,6 +39,7 @@ router.post('/scan', (req: Request, res: Response): void => {
     delayMin ?? 300,
     delayMax ?? 1500,
     phrase,
+    includeSitemap === true,
   )
     .then(async (result) => {
       scans.set(id, { status: 'done', result });

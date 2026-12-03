@@ -644,6 +644,7 @@ export async function scanPage(
   delayMin = 300,
   delayMax = 1500,
   phrase?: string,
+  includeSitemap = false,
 ): Promise<ScanResult> {
   const start = Date.now();
   const client = createClient();
@@ -662,6 +663,7 @@ export async function scanPage(
   console.log(`\n🔍 [SCAN] Starting: ${url}`);
   console.log(`   Concurrency: ${concurrency} | Delay: ${delayMin}-${delayMax}ms`);
   if (phrase) console.log(`   🔎 Searching for phrase: "${phrase}"`);
+  if (includeSitemap) console.log('   🗺️ Sitemap page scanning enabled');
 
   // ── HOME PAGE ──────────────────────────────
   const pageRes = await client.get(url, {
@@ -771,6 +773,97 @@ export async function scanPage(
         pageTitle: '(failed to load)',
         links: [],
       });
+    }
+  }
+
+  // ── SITEMAP PAGES (optional) ───────────────
+  if (includeSitemap) {
+    let sitemapHref: string | null = null;
+    $('.ddc-footer a[href]').each((_, el) => {
+      if (sitemapHref) return;
+      const $link = $(el);
+      if ($link.text().trim().toLowerCase().includes('sitemap')) {
+        const href = $link.attr('href')?.trim();
+        if (href && isNavigableUrl(href)) sitemapHref = resolveHref(url, href);
+      }
+    });
+
+    if (sitemapHref) {
+      console.log(`\n🗺️ [SITEMAP] Loading ${sitemapHref}`);
+      try {
+        const sitemapRes = await client.get(sitemapHref, {
+          headers: buildBrowserHeaders(url),
+          responseType: 'text',
+          timeout: 15_000,
+        });
+        const sitemapHtml = typeof sitemapRes.data === 'string' ? sitemapRes.data : String(sitemapRes.data);
+        const sitemapLinks = extractCleanedLinks(sitemapHtml, sitemapHref);
+        const baseHost = new URL(url).hostname.toLowerCase();
+        const sitemapTargets = sitemapLinks.filter(link => {
+          if (visitedNavHrefs.has(link.href) || link.href === url || link.href === sitemapHref) return false;
+          try { return new URL(link.href).hostname.toLowerCase() === baseHost; } catch { return false; }
+        });
+
+        console.log(`   📄 Found ${sitemapTargets.length} same-site pages in sitemap`);
+        for (let i = 0; i < sitemapTargets.length; i++) {
+          const target = sitemapTargets[i];
+          if (visitedNavHrefs.has(target.href)) continue;
+          visitedNavHrefs.add(target.href);
+          await randomDelay(delayMin, delayMax);
+
+          console.log(`   🔗 [SITEMAP ${i + 1}/${sitemapTargets.length}] "${target.text}" → ${target.href}`);
+          try {
+            const targetRes = await client.get(target.href, {
+              headers: buildBrowserHeaders(url),
+              responseType: 'text',
+              timeout: 15_000,
+            });
+            const targetHtml = typeof targetRes.data === 'string' ? targetRes.data : String(targetRes.data);
+            const target$ = cheerio.load(targetHtml);
+            const targetTitle = target$('title').first().text().trim() || '(no title)';
+            const targetLinks = extractCleanedLinks(targetHtml, target.href);
+
+            if (phrase) {
+              const phraseCount = countPhraseMatches(extractVisibleText(targetHtml), phrase);
+              phraseMatches.push({ pageType: 'subpage', pageName: `Sitemap: ${target.text}`, pageUrl: target.href, count: phraseCount });
+            }
+
+            try {
+              const pageImages = extractImagesFromHtml(targetHtml, target.href);
+              const missingImages = pageImages.filter(image => image.missing.length === 2);
+              imagesSummary.push({
+                pageType: 'subpage',
+                pageName: `Sitemap: ${target.text}`,
+                pageUrl: target.href,
+                totalMissing: missingImages.length,
+                details: missingImages,
+              });
+            } catch (imageError: any) {
+              console.log(`      ⚠️ Image extraction failed: ${imageError?.message ?? imageError}`);
+            }
+
+            await resolveStatusesFlat(targetLinks, statusCache, client, target.href, limit, delayMin, delayMax);
+            subPages.push({
+              navLinkText: `Sitemap: ${target.text}`,
+              navLinkHref: target.href,
+              pageTitle: targetTitle,
+              links: targetLinks,
+            });
+          } catch (err: any) {
+            console.log(`      ❌ Failed to load sitemap page: ${err.code ?? err.message}`);
+            subPages.push({
+              navLinkText: `Sitemap: ${target.text}`,
+              navLinkHref: target.href,
+              pageTitle: '(failed to load)',
+              links: [],
+            });
+          }
+        }
+      } catch (err: any) {
+        console.log(`   ❌ Failed to load sitemap page: ${err.code ?? err.message}`);
+      }
+    } else {
+      console.log('   ⚠️ No Sitemap link found in .ddc-footer');
     }
   }
 

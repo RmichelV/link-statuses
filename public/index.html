@@ -402,6 +402,14 @@
       <span style="color:#94a3b8; font-size:0.9rem">Scan images (report missing <strong>alt</strong> / <strong>title</strong>)</span>
     </label>
 
+    <label for="chk-sitemap" style="margin-top: 12px; display: flex; align-items: center; gap:10px; cursor:pointer">
+      <span class="switch" title="Include pages listed in the footer sitemap">
+        <input type="checkbox" id="chk-sitemap" />
+        <span class="slider"></span>
+      </span>
+      <span style="color:#94a3b8; font-size:0.9rem">Include Sitemap pages</span>
+    </label>
+
     <div id="status-bar"></div>
 
     <div id="results">
@@ -502,6 +510,7 @@
     const btnSaveChanges = document.getElementById('btn-save-changes');
     const urlInput       = document.getElementById('url-input');
     const phraseInput    = document.getElementById('phrase-input');
+    const chkSitemap     = document.getElementById('chk-sitemap');
     const statusBar      = document.getElementById('status-bar');
     const resultsDiv     = document.getElementById('results');
     const errorList      = document.getElementById('error-list');
@@ -551,7 +560,7 @@
         const res = await fetch('/api/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ url, concurrency: 5, delayMin: 300, delayMax: 1500, phrase }),
+          body: JSON.stringify({ url, concurrency: 5, delayMin: 300, delayMax: 1500, phrase, includeSitemap: chkSitemap.checked }),
         });
 
         if (!res.ok) {
